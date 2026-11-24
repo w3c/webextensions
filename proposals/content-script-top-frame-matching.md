@@ -1,9 +1,8 @@
-
 # Proposal: Content Script Top Frame Origin Matching
 
 **Summary**
 
-API proposal to allow content script registration (both static and dynamic) to be restricted based on the origin of the top-level frame using standard match patterns ([Mdn](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Match_patterns), [Chrome Docs](https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns)), enabling more intuitive and secure site blocking/allowing functionality for extensions.
+Allow content script registrations (static and dynamic) to be restricted by the origin of the top-level document, using standard match patterns ([MDN](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Match_patterns), [Chrome Docs](https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns)). This lets extensions implement per-site blocklists and allowlists that behave the way users expect, without injecting a script only to have it exit.
 
 **Document Metadata**
 
@@ -12,138 +11,190 @@ API proposal to allow content script registration (both static and dynamic) to b
 *   **Status:** Draft *(Seeking feedback and browser interest)*
 *   **Proposal Champions:** [Dave Vandyke](https://github.com/kzar), [Carlos Jeurissen](https://github.com/carlosjeurissen), [Raymond Hill](https://github.com/gorhill), [Polywock](https://github.com/polywock)
 *   **Created:** 2025-03-30
-*   **Related Issues:**
-    *   [w3c/webextensions#763](https://github.com/w3c/webextensions/issues/763)
-    *   [w3c/webextensions#117](https://github.com/w3c/webextensions/issues/117)
-    *   [w3c/webextensions#668](https://github.com/w3c/webextensions/issues/668)
+*   **Related Issues and PRs:**
+    *   [w3c/webextensions#763](https://github.com/w3c/webextensions/issues/763) (tracking issue)
+    *   [w3c/webextensions#802](https://github.com/w3c/webextensions/pull/802) (this proposal)
+    *   [w3c/webextensions#117](https://github.com/w3c/webextensions/issues/117), [w3c/webextensions#668](https://github.com/w3c/webextensions/issues/668) (closed in favor of #763)
     *   [Chromium Issue 40202338](https://issues.chromium.org/issues/40202338)
 
 ## Motivation
 
 ### Objective
 
-This proposal introduces a mechanism to further restrict content script injection by adding a filter based on the **origin** of the **top-level document**. This allows for more precise control over where scripts execute, while also enabling developers to create site blocklists or allowlists that better align with user expectations, improve performance, and enhance security.
-
+Content script matching today looks only at the URL of the frame being injected. This proposal adds a second, optional filter on the **origin of the top-level document**, so that an extension can say "run in every frame of pages on these sites" or "never run on pages of these sites".
 
 ### Use Cases
 
-1.  **Intuitive Site Blocking/Allowing:** Many extensions offer users the ability to disable functionality on specific websites. Currently, using frame-level exclusion rules (like `excludeMatches`) on a dynamic content script is a common approach. However, this leads to counter-intuitive behavior:
-    *   If a user blocks `https://example.com/*` using `excludeMatches`, the extension's content script *still runs* on `https://example.com/page` if an embedded iframe loads content from a *different*, non-blocked domain (assuming `all_frames: true`).
-    *   Conversely, if a user visits `https://anothersite.com/*` which embeds an iframe from the blocked `https://example.com/*`, the extension *is blocked* from running within that embedded `example.com` frame, even though the user likely only intended to block the extension when visiting `example.com` directly as the main page.
+1.  **Intuitive site blocking and allowing.** Many extensions let users disable them on a specific site. The usual implementation adds the site to `excludeMatches` on a dynamic content script with `allFrames: true`. Because `excludeMatches` is evaluated per frame, the result does not match what the user asked for:
+    *   The user blocks `https://example.com/*`, but the script still runs on `https://example.com/page` inside any embedded iframe from another origin.
+    *   The user visits `https://anothersite.com/`, which embeds an `example.com` iframe. The script is suppressed inside that iframe, although the user only meant to disable the extension when visiting `example.com` itself.
 
-2.  **Security:** Restricting content scripts based on the top-level frame's origin enhances security. For scripts registered with `all_frames: true`, developers can ensure they only execute when the main page's origin is one they expect, preventing accidental injection into sensitive contexts or reducing the impact of potential vulnerabilities.
+    With this proposal:
 
-3.  **Performance:** By preventing script injection at the browser level based on top-frame origin criteria, extensions avoid the performance implications of the [current workaround](#alternatives).
+    ```js
+    await browser.scripting.registerContentScripts([{
+      id: "dark-theme",
+      matches: ["https://*/*"],
+      excludeTopFrameMatches: ["https://www.example.com/*"],
+      allFrames: true,
+      js: ["force_dark_theme.js"]
+    }])
+    ```
 
+2.  **Security.** A script registered with `all_frames: true` can be limited to pages whose top-level origin the developer expects. This keeps the script out of unrelated or sensitive embedding contexts and reduces the impact of vulnerabilities in the script or its dependencies.
+
+3.  **Performance.** The browser skips injection entirely, instead of injecting a script into every frame of every tab so that it can decide to do nothing (see [Existing Workarounds](#existing-workarounds)).
 
 ### Known Consumers
-Developer interest is evident in the related GitHub and Chromium discussion ([#763](https://github.com/w3c/webextensions/issues/763), [#117](https://github.com/w3c/webextensions/issues/117), [#668](https://github.com/w3c/webextensions/issues/668), [40202338](https://issues.chromium.org/issues/40202338)). This feature addresses a common pattern (site blocking/allowing by origin) that currently requires less secure and efficient workarounds.
+
+"Disable on this site" is an established pattern across the extension ecosystem, including content blockers, privacy tools, dark-mode and accessibility extensions. Developer demand is recorded in [#763](https://github.com/w3c/webextensions/issues/763), [#117](https://github.com/w3c/webextensions/issues/117), [#668](https://github.com/w3c/webextensions/issues/668) and [Chromium issue 40202338](https://issues.chromium.org/issues/40202338).
 
 ## Specification
 
-This proposal expands the definition of content scripts in both the `manifest.json` and the scripting API (`scripting.registerContentScripts`).
+This proposal extends content script definitions in `manifest.json` and in the scripting API (`scripting.registerContentScripts`, `scripting.updateContentScripts`, `scripting.getRegisteredContentScripts`).
 
 ### Schema
 
 #### Manifest `content_scripts` Entry
 
-The object definition within the `content_scripts` array in `manifest.json` is expanded to include two new optional properties accepting arrays of match patterns.
+Two optional properties are added to each entry of the `content_scripts` array.
 
 ```json5
 {
-  // ... existing content_script properties like "matches", "exclude_matches", etc.
+  // ... existing properties such as "matches", "exclude_matches", "all_frames"
 
-  // If specified: Only inject if the top-level frame's origin matches at least one of these patterns.
+  // If present: only inject if the top-level document's origin matches at
+  // least one of these patterns.
   "top_frame_matches": ["MatchPattern"],
 
-  // If specified: Only inject if the top-level frame's origin isn't a match for any pattern.
+  // If present and non-empty: do not inject if the top-level document's
+  // origin matches any of these patterns.
   "exclude_top_frame_matches": ["MatchPattern"]
 }
 ```
 
-*Where `MatchPattern` is a string containing a single match pattern. 
-
+`MatchPattern` is a string containing a single match pattern, subject to the restrictions in [Pattern validation](#pattern-validation).
 
 #### `scripting.RegisteredContentScript` Type
 
-The `RegisteredContentScript` type used by `scripting.registerContentScripts()` and `scripting.updateContentScripts()` is expanded similarly:
-
 ```typescript
 dictionary RegisteredContentScript {
-  // ... existing RegisteredContentScript properties like "matches", "excludeMatches", etc.
-  
-  // If provided, only inject if the top-level frame's origin matches at least one of these patterns.
+  // ... existing properties such as "matches", "excludeMatches", "allFrames"
+
+  // If present: only inject if the top-level document's origin matches at
+  // least one of these patterns.
   MatchPattern[]? topFrameMatches;
 
-  // If provided, Only inject if the top-level frame's origin isn't a match for any pattern.
+  // If present and non-empty: do not inject if the top-level document's
+  // origin matches any of these patterns.
   MatchPattern[]? excludeTopFrameMatches;
 }
 ```
 
+`scripting.getRegisteredContentScripts()` returns both properties when they were set. Both follow `persistAcrossSessions` like the rest of the registration.
 
-### Behavior / Implementation
+### Behavior
 
-1.  **Validation:** When processing `content_scripts` from `manifest.json` or a call to `scripting.registerContentScripts` / `scripting.updateContentScripts`:
-    *   The browser must first validate all patterns provided in `topFrameMatches` and `excludeTopFrameMatches` as they would validate patterns provided through `matches` and `excludeMatches`. That includes validating that all provided patterns are not malformed. If malformed URL patterns are found, the browser must treat this as an error.
-    *   Empty arrays are valid values for both `topFrameMatches` and `excludeTopFrameMatches`. 
-    *   Additionally, if any pattern contains a path component other than the wildcard path `/*` (i.e., it specifies a specific path like `/foo` or `/bar/*`), the browser must treat this as an error. Patterns without an explicit path or those explicitly using `/*` are considered valid. This restriction ensures these patterns are intended to match origins.
-    *   Handling validation errors: 
-         * For static declarations in `manifest.json`, validation errors should result in a manifest parsing error, preventing the extension from loading.
-         * For dynamic API calls (`registerContentScripts`, `updateContentScripts`), validation errors results in the promise being rejected with an with an appropriate error (e.g., `Match patterns for top_frame_matches must not specify a path.` or `One or more match patterns in top_frame_matches weren't able to be parsed`). 
+#### Pattern validation
 
-3.  **Injection Logic:** Assuming validation passes, a content script will be injected into a frame if and only if *all* the following conditions are met:
-    *   All existing checks based on the frame's own URL and context are satisfied (e.g., `matches`, `excludeMatches`).
-    *   And if `topFrameMatches` was specified, the **top-level document's origin** must match at least one pattern in `topFrameMatches`. If `topFrameMatches` is an empty array, the content script will effectively never run.
-    *   And if `excludeTopFrameMatches` was specified, the **top-level document's origin** must *not* match any pattern in `excludeTopFrameMatches`.
+When processing `content_scripts` from `manifest.json`, or a call to `scripting.registerContentScripts()` or `scripting.updateContentScripts()`:
 
+1.  Every pattern in `topFrameMatches` and `excludeTopFrameMatches` must be a valid match pattern, parsed with the same rules the browser applies to `matches` and `excludeMatches`.
+2.  Every pattern should have the wildcard path `/*`, or be `<all_urls>`. Only the origin is matched, so the browser may treat a pattern with any other path (for example `/foo` or `/bar/*`) as an error. A browser that accepts such a pattern ignores its path. Extensions should always use `/*`.
+3.  Empty arrays are valid for both properties.
+4.  Validation errors are handled as follows:
+    *   **Static declarations:** a manifest parsing error that prevents the extension from loading.
+    *   **Dynamic API calls:** the returned promise is rejected with a descriptive error, such as `Match patterns for topFrameMatches must have the path "/*".` or `Invalid match pattern in excludeTopFrameMatches: "..."`. No registration in the call is applied.
 
+An invalid pattern is never silently dropped. Dropping an entry from `excludeTopFrameMatches` would cause the script to run on a site the developer or user meant to exclude.
 
-The **Top-level document's origin** is determined as follows:
+#### Injection logic
 
-1.  First, obtain the "URL for matching" for the top-level document by applying the "Determine the URL for matching a document" algorithm, as specified in the W3C WebExtensions specification ([section 18.1](https://w3c.github.io/webextensions/specification/index.html#determine-the-url-for-matching-a-document)). The `match_origin_as_fallback` parameter of this algorithm must be interpreted as `true`.
+A content script is injected into a document if and only if all of the following hold:
 
-2.  If the W3C algorithm returns a "URL for matching":
-    *   This URL is then canonicalized to its origin part for the purpose of this matching. This means retaining the scheme and authority (hostname and port, if specified or non-default), while any path, query, or fragment components are discarded.
-    *   The resulting string is the "top-level document's origin" that is compared against the patterns in `top_frame_matches` and `exclude_top_frame_matches`.
+1.  All existing checks on the document's own URL and context pass (`matches`, `excludeMatches`, `includeGlobs`, `excludeGlobs`, `allFrames`, host permissions, and so on).
+2.  If `topFrameMatches` is present, the [top-level document's origin](#determining-the-top-level-documents-origin) matches at least one of its patterns. An empty `topFrameMatches` array therefore means the script never runs.
+3.  If `excludeTopFrameMatches` is present and non-empty, the top-level document's origin matches none of its patterns. An empty `excludeTopFrameMatches` array is equivalent to omitting the property.
 
-**Handling Undeterminable Origins for Matching**
+`excludeTopFrameMatches` takes precedence over `topFrameMatches`, in the same way that `excludeMatches` takes precedence over `matches`. There are no glob equivalents of the new properties.
 
-If the top-level document’s origin cannot be determined and either `topFrameMatches` or `excludeTopFrameMatches` is specified, the browser MUST NOT inject the content script. This prevents accidental execution in ambiguous or sensitive contexts. 
+The check is made once, when the browser decides whether to inject into a document. Registration changes affect future document loads only; scripts already injected keep running, as with `excludeMatches` today.
+
+#### Determining the top-level document's origin
+
+The **top-level document** of a document is the active document of the top-level traversable that contains it. For a document that is itself top-level, it is that document. Pages that are prerendered or held in the back/forward cache each have their own top-level document; the active page of the tab is not substituted.
+
+The **top-level document's origin** is determined as follows:
+
+1.  Run the [Determine the URL for matching a document](https://w3c.github.io/webextensions/specification/index.html#determine-the-url-for-matching-a-document) algorithm on the top-level document, with `match_origin_as_fallback` set to `true`. The script's own `match_about_blank` and `match_origin_as_fallback` settings do not affect this step.
+2.  If the algorithm returns null, the origin is [undeterminable](#undeterminable-origins).
+3.  Otherwise, reduce the returned URL to its scheme, host and port, with the path `/` and no query or fragment. This URL is what the patterns are matched against. Ports are treated as they are for `matches`.
+
+Consequences of reusing this algorithm:
+
+*   A top-level `about:blank` or `blob:` document is matched by the origin it inherited.
+*   A top-level `https:` document that has an opaque origin because of `Content-Security-Policy: sandbox` is still matched by its URL.
+*   A top-level `file:` document is matched by `file:///*`.
+
+#### Undeterminable origins
+
+If the top-level document's origin is undeterminable and the script has `topFrameMatches` present, or `excludeTopFrameMatches` present and non-empty, the browser must not inject the script.
+
+In practice this covers:
+
+*   Top-level documents whose scheme is not `http`, `https` or `file`, such as extension pages and browser UI pages that embed web content.
+*   Top-level `data:` documents and other documents with an opaque origin and no usable precursor origin.
+
+Note for developers: a script that only uses `excludeTopFrameMatches` stops running in web frames embedded in such pages as soon as the list becomes non-empty. This is the conservative choice. The alternative, treating an undeterminable origin as matching no pattern, would keep such scripts running there but would inject where the top-level context is unknown.
 
 ### New Permissions
 
-No new permissions are required. The `topFrameMatches` and `excludeTopFrameMatches` properties only serve to *restrict* where a content script can run, based on the host permissions already requested by the `matches` property. Existing host permission warnings remain appropriate and sufficient.
-
+No new permissions are required. The new properties only restrict where a content script runs. Injection still requires the host permissions implied by `matches`, and existing permission warnings remain accurate. An extension does not need host permission for a top-level origin in order to name it in a pattern.
 
 ## Security and Privacy
 
 ### Exposed Sensitive Data
 
-This API does not expose any new data to the extension. It uses the top-level document's origin which is generally less specific than the full URL and already implicitly available to content scripts running within frames of that top-level document.
+The feature gives a content script one new, limited signal: whether the top-level document's origin matched the registration's patterns.
+
+In most cases the script could already learn this. `location.ancestorOrigins` is available in all major engines, and an extension with the `tabs` permission or host access to the top-level site can read the tab's URL from its background context.
+
+There is one case where the signal is new. An embedder can keep its origin out of an embedded frame's `ancestorOrigins` with the iframe `referrerpolicy` attribute. An extension that has host access to the embedded frame's origin, but not to the top-level site, could register several scripts with different `topFrameMatches` values and observe which one runs. That reveals the embedder's origin where the web platform would have hidden it from the frame.
+
+We consider this acceptable:
+
+*   The extension must already hold host permission for the embedded frame and must choose the candidate origins in advance.
+*   Only an origin is revealed, never a path or other page content.
+*   The same information is available to any extension with the commonly granted `tabs` permission.
+
+### Abuse Mitigations
+
+The properties cannot expand where a script runs.
 
 ### Additional Security Considerations
 
-This feature enhances the principle of least privilege by allowing developers to be more specific about the top-level origins in which their scripts should operate.
+The feature supports least privilege: scripts stay out of top-level contexts the developer did not intend, including contexts the user has explicitly opted out of. A browser without support ignores the static keys and injects wherever `matches` allows, so extensions that rely on `top_frame_matches` for security should set a minimum browser version or register the script dynamically.
 
 ## Alternatives
 
 ### Existing Workarounds
 
-Developers can achieve similar *behavior* (but not with same performance or security) by:
+Developers can approximate the behavior, with worse performance and security, as follows:
 
-1.  Registering a content script with broad `matches` (e.g., `<all_urls>`).
-2.  Inside the content script, determine the top-level frame's origin `location.ancestorOrigins` or by messaging the background script.
-3.  Asynchronously fetch the user's blocklist/allowlist (likely stored by origin) from `browser.storage`.
-4.  Compare the top-level origin against the list.
-5.  If the origin is blocked (or not allowed), exit early.
+1.  Register a content script with broad `matches` (for example `<all_urls>`) and `all_frames: true`.
+2.  In the script, determine the top-level origin from `location.ancestorOrigins`, or by messaging the background context.
+3.  Read the user's blocklist or allowlist from `browser.storage`.
+4.  Exit early if the top-level origin is blocked or not allowed.
 
-**Limitations of Workarounds:**
+**Limitations:**
 
-1.  **Inefficiency:** The content script still must be injected, potentially across dozens or hundreds of tabs. Even though it exits immediately without further logic, the effect of having these scripts loaded may have significant performance implications.
-3.  **Asynchronous:** Checking `browser.storage` is asynchronous. Scripts needing synchronous initialization (e.g., modifying the DOM early via `run_at: document_start`) cannot reliably block themselves before potentially executing some code.
-4.  **Attack Surface:** The content script still must be injected, potentially in sensitive sites that the user intended to block. Vulnerabilities in the script or its dependencies could theoretically be exploited.
-5.  **Conflicts:** The mere act of injecting a script (especially via the MAIN content script world) can cause conflicts with website code that are often hard to diagnose, potentially due to factors outside an extension developer's immediate control like polyfills, bundler runtime code, etc. 
+1.  **Inefficiency:** The script is still injected into every matching frame of every tab, possibly hundreds of times, only to exit.
+2.  **Asynchronous:** Reading `browser.storage` is asynchronous. A script that must act synchronously at `document_start` cannot reliably stop itself before some of its code has run.
+3.  **Unreliable origin:** `location.ancestorOrigins` can be redacted by the embedder's referrer policy, and a round trip to the background context adds further delay.
+4.  **Attack surface:** The script is still present on sites the user meant to exclude, where vulnerabilities in it or its dependencies remain reachable.
+5.  **Conflicts:** Injection alone, especially into the `MAIN` world, can conflict with page code through polyfills or bundler runtime code. These conflicts are hard to diagnose.
 
-### Open Web API
+### Related Proposals
 
-N/A. *This feature is specific to the WebExtensions model.*
+*   **Synchronous data for content scripts** ([#793](https://github.com/w3c/webextensions/pull/793), and the content script parameters idea in [#668](https://github.com/w3c/webextensions/issues/668)) would remove the asynchronous limitation of the workaround. The script would still be injected, so the performance, attack-surface and conflict limitations remain. The two proposals are complementary.
+*   **`declarativeNetRequest` top-level domain conditions.** Chrome 141 added `topDomains` and `excludedTopDomains` rule conditions, which apply the same idea to network requests. This proposal brings content scripts in line.
