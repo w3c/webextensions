@@ -62,15 +62,15 @@ namespace browser.runtime {
 
 ### Behavior
 
-* **Return value:** Returns `0` for the primary main frame, and a non-zero integer for child frames matching the `frameId` exposed by other extension APIs. The `frameId` is scoped to the frame container and persists across navigations.
-* **No active frame (`-1`):** Returns `-1` when `target` is a valid type with no active frame.
+* **Return value:** Returns `0` for the primary main frame and a non-zero opaque integer for child frames, matching the `frameId` exposed by other extension APIs. Today, `0` represents the main frame of every tab, so on its own `frameId` identifies a frame only together with a tab. Globally unique and potentially non-sequential IDs are tracked in [w3c/webextensions#90](https://github.com/w3c/webextensions/issues/90). The `frameId` is scoped to the frame container and persists across navigations.
+* **No active frame (`-1`):** Returns `-1` when `target` is a valid target (`WindowProxy`, `HTMLIFrameElement`, `HTMLFrameElement`, `HTMLEmbedElement`, or `HTMLObjectElement`) with no active frame (for example, a detached or closed WindowProxy, or a detached or unloaded element).
 * **Cross-origin subframes:** Works synchronously for cross-origin frame elements and `WindowProxy` objects (including out-of-process iframes and cross-origin `window.open()` targets), provided the caller holds a reference to `target`.
 * **Available contexts:** Exposed in extension contexts and content scripts that have a DOM/window environment; not exposed in extension service workers (`runtime.getFrameId` is `undefined`).
-* **Errors:** Throws synchronously if `target` is omitted, is not one of the supported target types, or is a `<fencedframe>` element (fenced frames use an isolated frame tree and are unsupported).
+* **Errors:** Throws synchronously if `target` is omitted or is not one of the valid target types above (for example: non-object values, `document.body`, a `Proxy` of `window`,  or a `<fencedframe>` element).
 
 #### Impact on Existing APIs
 
-No existing API schemas change. However, browsers that currently expose sequential internal identifiers as child `frameId` values must migrate all `frameId`-producing and `frameId`-consuming APIs together to a single non-sequential ID space. That ensures `runtime.getFrameId()` and every other extension API return and accept identical IDs.
+No existing API schemas change. `runtime.getFrameId()` returns the same `frameId` values produced and accepted by all other `frameId`-based extension APIs (`0` for a tab's main frame, and an opaque integer for child frames). If a browser changes how child `frameId` values are generated (for example, to avoid sequential IDs), it must update all `frameId`-producing and `frameId`-consuming APIs together so IDs remain consistent. [w3c/webextensions#90](https://github.com/w3c/webextensions/issues/90) tracks moving to globally unique and potentially non-sequential `frameId` values.
 
 ### New Permissions
 
@@ -80,17 +80,15 @@ No new permissions are needed. Calling `runtime.getFrameId()` requires already h
 
 ### Exposed Sensitive Data
 
-None, provided child `frameId` values are non-sequential (see below). The primary main frame always returns `0`.
+None beyond the `frameId` values already exposed by existing APIs such as `runtime.MessageSender.frameId` (`0` for the tab's main frame and an opaque integer for child frames).
 
 ### Abuse Mitigations
 
 * Grants no new host permissions or cross-origin DOM access.
-* `<fencedframe>` elements throw a synchronous error which prevents an embedder's content script from probing fenced frame state.
+* Restricting valid targets to `WindowProxy` and the four supported frame elements ensures unsupported container elements (such as `<fencedframe>`) throw synchronously rather than exposing isolated frame state.
 
 ### Additional Security Considerations
-
-* **Non-sequential child IDs:** Child `frameId` values must not expose a global, monotonically increasing counter, which would leak cross-tab frame creation activity. Browsers whose internal frame IDs are sequential must map them to collision-free random integers consistently across all `frameId`-producing and consuming APIs.
-* **Non-secret replication:** Any frame ID replicated to parent renderer processes to support synchronous cross-origin OOPIF lookups must be treated as strictly non-secret and never used for IPC authorization.
+* **Opaque / non-sequential child IDs:** Treating child `frameId` values as opaque integers allows browsers to avoid exposing a global, monotonically increasing counter (which can leak cross-tab frame creation activity). Standardizing globally unique and potentially non-sequential `frameId` values across browsers is tracked in https://github.com/w3c/webextensions/issues/90.
 * **Cross-navigation races:** Because `frameId` persists across navigations, browser APIs consuming `frameId` must still enforce host permissions and frame checks at execution time. Extensions needing document-specific targeting should use `runtime.getDocumentId()`.
 
 ## Alternatives
@@ -106,9 +104,9 @@ None, provided child `frameId` values are non-sequential (see below). The primar
 
 ## Implementation Notes
 
-* Matches Firefox, Safari, and Orion behavior by returning `-1` for missing/detached frames and throws an error on `<fencedframe>` elements (which are not supported on Firefox, Safari, and Orion).
+* Returning `-1` for valid targets with no active frame matches existing Firefox, Safari, and Orion behavior, while throwing synchronously for invalid targets (such as non-frame elements, `Proxy` objects, or `<fencedframe>`) aligns with `runtime.getDocumentId()`.
 
 ## Future Work
 
-* Globally unique `frameId` values across tabs and windows (https://github.com/w3c/webextensions/issues/90)
+* Globally unique and potentially non-sequential `frameId` values across tabs and windows (https://github.com/w3c/webextensions/issues/90)
 * Complementary document-scoped identification via `runtime.getDocumentId()` (https://github.com/w3c/webextensions/issues/800)
