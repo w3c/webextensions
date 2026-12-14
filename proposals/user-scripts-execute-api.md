@@ -46,12 +46,16 @@ dictionary UserScriptInjection {
   // prior to page load, as the page may have already loaded by the time the
   // script reaches the target.
   injectImmediately?: boolean,
-  // The script source to inject into the target.
-  js: ScriptSource,
+  // The script sources to inject into the target.
+  js[]: ScriptSource,
   // Details specifying the target into which to inject the script.
   target: InjectionTarget,
   // The JavaScript "world" to run the script in. The default is `USER_SCRIPT`.
   world?: ExecutionWorld,
+  // A specific user script world ID to execute in. Only valid if `world` is
+  // omitted or is `USER_SCRIPT`. If `worldId` is omitted, the default value is
+  // an empty string ("") and the script will execute in the default world.
+  worldId?: string,
 }
 
 dictionary InjectionTarget {

@@ -4,40 +4,43 @@ Shortname: webextensions
 Level: 1
 Status: w3c/CG-DRAFT
 Group: WECG
-URL: https://w3c.github.io/webextensions
+URL: https://w3c.github.io/webextensions/specification/
 Editor: Mukul Purohit, Microsoft Corporation https://www.microsoft.com, mpurohit@microsoft.com
 Editor: Tomislav Jovanovic, Mozilla https://www.mozilla.org/, tjovanovic@mozilla.com
+Editor: Oliver Dunk, Google https://www.google.com, oliverdunk@chromium.org
+Editor: Kiara Rose, Apple https://www.apple.com, kiara_rose@apple.com
 Abstract: [Placeholder] Abstract.
+Repository: w3c/webextensions
 Markup Shorthands: markdown yes
 </pre>
 
-# File structure
+# File structure # {#file-structure}
 
 Once unpacked from the distribution format, a WebExtension is a directory containing a number of files.
 
 Note: In some operating systems, filenames are case insensitive. This can lead to naming collisions.
 
-## manifest.json
+## manifest.json ## {#manifestjson}
 
 A <a href="#manifest">Manifest</a> file.
 
-## _locales subdirectory
+## _locales subdirectory ## {#_locales-subdirectory}
 
 An optional directory containing strings as defined in <a href="#localization">localization</a>.
 
-## Other files
+## Other files ## {#other-files}
 
-An extension may also contain other files, such as those referenced in the <a href="#key-content_scripts">content_scripts</a> and <a href="#key-background">background</a> part of the <a href="#manifest">Manifest</a>.
+An extension may also contain other files, such as those referenced in the [[#key-content_scripts]] and [[#key-background]] parts of the [=manifest=].
 
-# Manifest
+# Manifest # {#manifest}
 
-A WebExtension must have a manifest file at its root directory.
+A WebExtension must have a <dfn id="dfn-manifest">manifest</dfn> file at its root directory.
 
-## Manifest file
+## Manifest file ## {#manifest-file}
 
 A manifest file is a [[!JSON]] document named `manifest.json`. Malformed JSON files are not supported. Note that some implementors may accept comments, represented by any content following `//` outside of a JSON string.
 
-## Manifest keys
+## Manifest keys ## {#manifest-keys}
 
 If manifest keys that are not defined in this specification are specified, implementors must ignore those keys.
 
@@ -62,144 +65,438 @@ The following keys must be considered valid:
 * <a href="#key-web_accessible_resources">`web_accessible_resources`</a>: optional
 * <a href="#key-devtools_page">`devtools_page`</a>: optional
 * <a href="#key-externally_connectable">`externally_connectable`</a>: optional
+* <a href="#key-trial_tokens">`trial_tokens`</a>: optional
 
 The following keys must be considered valid in Manifest V3:
 
 * <a href="#key-host_permissions">`host_permissions`</a>: optional
 * <a href="#key-optional_host_permissions">`optional_host_permissions`</a>: optional
 
-### Key `manifest_version`
+### Key `manifest_version` ### {#key-manifest_version}
 
 This key must be present.
 
-### Key `name`
+### Key `name` ### {#key-name}
 
 Name of the extension used in the browser’s user interface. This should be the full name used to identify the extension. See also <a href="#key-short_name">`short_name`</a>.
 
 This key must be present. This property can be localized.
 
-### Key `version`
+### Key `version` ### {#key-version}
 
 This key must be present.
 
-### Key `permissions`
+### Key `permissions` ### {#key-permissions}
 
 This key may be present.
 
-### Key `optional_permissions`
+### Key `optional_permissions` ### {#key-optional_permissions}
 
 This key may be present.
 
-### Key `host_permissions`
+### Key `host_permissions` ### {#key-host_permissions}
 
 This key may be present.
 
-### Key `optional_host_permissions`
+### Key `optional_host_permissions` ### {#key-optional_host_permissions}
 
 This key may be present.
 
-### Key `default_locale`
+### Key `default_locale` ### {#key-default_locale}
 
 This key must be present if the `_locales` subdirectory is present, must be absent otherwise.
 
-### Key `background`
+### Key `background` ### {#key-background}
 
 This key may be present.
 
-### Key `commands`
+Issue: Specify background scripts. For relevant discussion, see https://github.com/w3c/webextensions/issues/282
+
+### Key `commands` ### {#key-commands}
 
 This key may be present.
 
-### Key `content_scripts`
+### Key `content_scripts` ### {#key-content_scripts}
+
+The <a href="#key-content_scripts">`content_scripts`</a> key is a [=list=] of items representing [=content scripts=] that should be registered.
+
+### Key `content_security_policy` ### {#key-content_security_policy}
 
 This key may be present.
 
-### Key `content_security_policy`
+### Key `description` ### {#key-description}
 
 This key may be present.
 
-### Key `description`
+### Key `icons` ### {#key-icons}
 
 This key may be present.
 
-### Key `icons`
+### Key `options_ui` ### {#key-options_ui}
 
 This key may be present.
 
-### Key `options_ui`
-
-This key may be present.
-
-### Key `short_name`
+### Key `short_name` ### {#key-short_name}
 
 The short name of the extension. This value should be used in contexts where <a href="#key-name">`name`</a> is too long to use in full. If `short_name` is not provided, manifest consumers should use a truncated version of `name`.
 
 This key may be present. This property can be localized.
 
-### Key `web_accessible_resources`
+### Key `web_accessible_resources` ### {#key-web_accessible_resources}
 
 This key may be present.
 
-### Key `externally_connectable`
+### Key `externally_connectable` ### {#key-externally_connectable}
+
+The <a href="#key-externally_connectable">`externally_connectable`</a> key declares which extensions and web pages can establish connections to the extension using `runtime.connect()` and `runtime.sendMessage()`. If omitted, all extensions may connect, but no web pages can connect.
+
+A call to `runtime.connect()` from an external web page or extension triggers the `runtime.onConnectExternal` event listener to fire. Similarly, a message sent by an external web page or extension with `runtime.sendMessage()` triggers the `runtime.onMessageExternal` event listener to fire. These events are only available in a [=privileged extension context=], not in web pages or less-privileged contexts like [=content scripts=].
+
+This key may be present and may include the following optional keys:
+
+#### Key `ids` #### {#key-externally_connectable-ids}
+
+A [=list=] of extension IDs that specifies which extensions can communicate with the extension. To allow all extensions to connect, include the wildcard pattern `"*"`.
+
+Note: The default of whether an extension can connect changes based on whether the `externally_connectable` key is present. If the key is omitted, the default is to allow all extensions to connect. If the key is present, no extensions can connect unless specified in `"ids"`, even if the `"ids"` key is ommitted.
+
+#### Key `matches` #### {#key-externally_connectable-matches}
+
+A [=list=] of [=match patterns=] that specifies which web pages can communicate with the extension. If left empty or omitted, no web pages can connect.
+
+Note: Only the document's own URL is used for matching. There is no fallback to the URL of the document that created it.
+
+### Key `devtools_page` ### {#key-devtools_page}
 
 This key may be present.
 
-### Key `devtools_page`
+### Key `trial_tokens` ### {#key-trial_tokens}
 
-This key may be present.
+The <a href="#key-trial_tokens">`trial_tokens`</a> key is an optional [=list=] of strings. These may be used by the user agent to enable experimental features for the [[#extension-origin]]. The user agent may ignore or warn about any unrecognized, expired or malformed keys but any such entries must not prevent the extension from loading.
 
-## Reserved file names
+## Reserved file names ## {#reserved-file-names}
 
 Filenames beginning with an underscore (`_`) are reserved for use by user agent.
 
-# Isolated worlds
+# Execution contexts # {#execution-contexts}
 
-# Unavailable APIs
+Extensions can execute JavaScript code, in any of the following execution contexts:
 
-# The `browser` global
+* An <dfn>extension context</dfn> is a [=realm=] associated with an [=extension origin=].
+* A <dfn>privileged extension context</dfn> is an [=extension context=] with access to the full set of extension APIs available to the extension. For example, the background page or worker defined through [[#key-background]].
+* A <dfn>content script context</dfn> is an [=extension context=] and [=isolated world=] with limited access to a subset of extension APIs. This is the default execution environment of all [=content scripts=] of an extension.
+* The [=main world=] of a web page not associated with an [=extension origin=] is not an extension context. It does not have access to any extension API, except when an extension allows so through [[#key-externally_connectable]].
 
-# Extension origin
+Some extension APIs may involve the execution of JavaScript code in contexts other than what is specified above. For example, the `userScripts` API allows the creation of `USER_SCRIPT` worlds that are isolated similarly to [=isolated worlds=] but with distinct API availability.
 
-# Localization
+## Isolated worlds ## {#isolated-worlds}
+
+A <dfn>world</dfn> is a [=realm=] with its own [=global object=].
+
+The <dfn>main world</dfn> is the [=realm=] whose [=global object=] is the
+associated document's {{Window}}, in which the document's own scripts run.
+This is the realm implied throughout other specifications that assume a single
+realm per document.
+
+A document may also have a number of [=isolated worlds=], created by the user
+agent to run [=content scripts=] in a [=content script context=].
+
+An <dfn>isolated world</dfn> is a distinct [=realm=] whose [=global object=]'s
+interface is {{Window}}, associated with the [=main world=]'s document. The
+[=platform objects=] of this realm are distinct from their counterparts in the
+[=main world=], but operate on the same underlying state. These operations
+should maintain isolation across realms: no object in an [=isolated world=]'s
+realm is observable from the [=main world=].
+
+<div class="note">
+For example, {{CustomEvent}} specifies the `event.detail` attribute that
+"must return the value it was initialized to". Event dispatch can cross worlds,
+and following this requirement to the letter would result in the exposure of
+an object from one realm to another. Potential resolutions include:
+
+- Throwing at `CustomEvent` construction when a non-primitive value is passed.
+- Returning `null`.
+- Returning a structured clone, per [[HTML#safe-passing-of-structured-data]].
+- Returning a redacted version of the object.
+
+</div>
+
+# Unavailable APIs # {#unavailable-apis}
+
+# The `browser` global # {#the-browser-global}
+
+[[webextensions-browser-global inline]] is the primary namespace hosting extension APIs, available to [=extension contexts=].
+
+Although the [=main world=] of a web page is not an [=extension context=], it may also contain the `browser` global to offer access to functionality granted by [[#key-externally_connectable]].
+
+# <dfn id="dfn-extension-origin">Extension origin</dfn> # {#extension-origin}
+
+The extension origin is a [=tuple origin=] consisting of an [=extension scheme=] and an extension-specific host. An <dfn>extension scheme</dfn> is a browser-specific scheme reserved for extension use.
+
+<div class="example">
+Examples of [=extension schemes=] include `chrome-extension`, `moz-extension`, and `safari-web-extension`.
+</div>
+
+# Localization # {#localization}
 
 The _locales subdirectory of a WebExtension can contain strings for internationalization purposes.
 
 Issue(62): Specify localization handling.
 
-# Host permissions
+# Host permissions # {#host-permissions}
 
-## Cross-origin fetch
+## Cross-origin fetch ## {#cross-origin-fetch}
 
-# Match patterns
+# Match patterns # {#match-patterns}
 
-# Concepts
+A <dfn>match pattern</dfn> is a pattern used to match URLs. They are case-insensitive.
 
-## Uniqueness of extension IDs
+# Globs # {#globs}
 
-## Promises and callbacks
+A <dfn>glob</dfn> can be any [=string=]. It can contain any number of wildcards where `*` can match zero or more characters and `?` matches exactly one character.
 
-## User gestures and activeTab
+# Concepts # {#concepts}
 
-## Extension permissions and web perissions
+## Uniqueness of extension IDs ## {#uniqueness-of-extension-ids}
 
-# Content security policy
+## Promises and callbacks ## {#promises-and-callbacks}
 
-# Architecture
+## User gestures and activeTab ## {#user-gestures-and-activetab}
 
-## Background content
+## Extension permissions and web perissions ## {#extension-permissions-and-web-perissions}
 
-## Content scripts
+# Content security policy # {#content-security-policy}
 
-### Isolated worlds
+# Architecture # {#architecture}
 
-## Extension pages
+## Background content ## {#background-content}
 
-# Classes of security risk
+## <dfn id="dfn-content-scripts">Content scripts</dfn> ## {#content-scripts}
 
-# Web accessible resources
+Content scripts represent a set of JS and CSS files that should be injected into matching pages loaded by the user agent. They are injected using the steps in [[#inject-a-content-script]]. Content scripts run in an [=isolated world=] by default.
 
-# Interaction with the web
+### Key `matches` ### {#key-content_scripts-matches}
 
-## Current behavior of cookie partitioning
+A [=list=] of [=match patterns=] that are used to decide which pages the user agent injects the content script into. This key is required.
 
-# Version number handling
+### Key `exclude_matches` ### {#key-exclude_matches}
+
+A [=list=] of [=match patterns=] that can be used to specify URLs where the content script should not run, even if the URL matches entries in [[#key-content_scripts-matches]] and (if specified) [[#key-include_globs]].
+
+### Key `js` ### {#key-js}
+
+A [=list=] of file paths, relative to the extension's package, that should be injected as scripts.
+
+### Key `css` ### {#key-css}
+
+A [=list=] of file paths, relative to the extension's package, that should be injected as stylesheets.
+
+### Key `all_frames` ### {#key-all_frames}
+
+If `all_frames` is `true`, the content script must be injected into any subframes that match the other matching criteria for the content script. If `false`, content scripts will only be injected into top-level documents. Defaults to `false`.
+
+### Key `match_about_blank` ### {#key-match_about_blank}
+
+If this is `true`, use the URL of the parent frame when matching a child frame whose document URL is `about:blank` or `about:srcdoc`. See also [[#determine-the-url-for-matching-a-document]]. Defaults to `false`.
+
+### Key `match_origin_as_fallback` ### {#key-match_origin_as_fallback}
+
+If this is `true`, use fallbacks as described in [[#determine-the-url-for-matching-a-document]].
+
+No path is available when the URL to match against falls back to an origin. Therefore, when set, the user agent may treat a [[#key-content_scripts-matches]] with a path other than `/*` as an error.
+
+Defaults to `false`.
+
+### Key `run_at` ### {#key-run_at}
+
+Specifies when the content script should be injected. Valid values are defined by the {{RunAt}} enum.
+
+### Key `include_globs` ### {#key-include_globs}
+
+A list of [=globs=] that a document should match. A document matches if the URL matches both the [[#key-content_scripts-matches]] field and the [[#key-include_globs]] field.
+
+### Key `exclude_globs` ### {#key-exclude_globs}
+
+A [=list=] of [=globs=] that can be used to specify URLs where the content script should not run, even if the URL matches entries in [[#key-content_scripts-matches]] and (if specified) [[#key-include_globs]].
+
+### Key `world` ### {#key-world}
+
+The [=world=] any JavaScript scripts should be injected into. Defaults to `ISOLATED`. Valid values are defined by the {{ExecutionWorld}} enum.
+
+### `RunAt` enum ### {#runat-enum}
+
+<pre class="idl">
+enum RunAt {
+    "document_start",
+    "document_end",
+    "document_idle"
+};
+</pre>
+
+The {{RunAt}} enum represents when a content script should be injected.
+
+### `ExecutionWorld` enum ### {#executionworld-enum}
+
+<pre class="idl">
+enum ExecutionWorld {
+    "ISOLATED",
+    "MAIN"
+};
+</pre>
+
+The {{ExecutionWorld}} enum represents a JavaScript [=world=].
+
+"ISOLATED" corresponds to an [=isolated world=].
+
+"MAIN" corresponds to the [=main world=].
+
+## Extension pages ## {#extension-pages}
+
+# Classes of security risk # {#classes-of-security-risk}
+
+# Web accessible resources # {#web-accessible-resources}
+
+# Interaction with the web # {#interaction-with-the-web}
+
+## Current behavior of cookie partitioning ## {#current-behavior-of-cookie-partitioning}
+
+# Version number handling # {#version-number-handling}
+
+# Algorithms # {#algorithms}
+
+## Determine the URL for matching a document ## {#determine-the-url-for-matching-a-document}
+
+To determine the URL to use for matching a document, given the document, `match_origin_as_fallback` and `match_about_blank`:
+
+1. Let |url| be the document's URL.
+1. If the [=scheme=] of |url| is `http`, `https` or `file`:
+    1. Return |url|.
+1. If the [=scheme=] of |url| is `blob`, `data` or `filesystem`, or if |url| is `about:blank` or `about:srcdoc`:
+    1. If `match_origin_as_fallback` is set to `true`:
+        1. If the document's origin is a [=tuple origin=]:
+            1. Let |document-origin| be the [=serialization of an origin|serialization=] of the document's origin.
+            1. If the [=scheme=] of |document-origin| is `http`, `https` or `file`:
+                1. Return |document-origin|.
+            1. Else, return null.
+        1.  Note: If not a [=tuple origin=], the document’s origin is an [=opaque origin=].
+            1. Let |precursor-origin| be the [=serialization of an origin|serialization=] of the document’s precursor origin, if any.
+
+                Issue: "precursor origin" concept needs to be specified. It is not in the HTML spec at the moment. At least Chrome and Firefox recognize the concept, see e.g. https://bugzilla.mozilla.org/show_bug.cgi?id=1715167.
+            1. If the [=scheme=] of |precursor-origin| is `http`, `https` or `file`:
+                1. Return |precursor-origin|.
+            1. Else, return null.
+    1. Else, if `match_about_blank` is set to `true`:
+        1. If |url| is `about:blank` or `about:srcdoc`:
+            1. Let |opener| be the active document of document’s [=opener browsing context=].
+            1. If all of the following conditions are true:
+                - |opener| is not null
+                - |opener|’s origin is still the same as the document’s <l spec=html>[=opener origin at creation=]</l>
+                - The algorithm has not been repeated for |opener| yet.
+
+                 Then repeat the algorithm for |opener|.
+1. Return null.
+
+## Inject a content script ## {#inject-a-content-script}
+
+Issue: If the same extension specifies the same script twice, what should happen? ([bug](https://crbug.com/324096753))
+
+To determine if a content script should be injected in a document:
+
+1. Let |url| be the result of running [[#determine-the-url-for-matching-a-document]].
+1. If the extension does not have access to |url|, return.
+1. If |url| is not matched by a match pattern in `matches`, return.
+1. If `include_globs` is present and |url| is not matched by any glob pattern, return.
+1. If |url| matches an entry in `exclude_matches` or `exclude_globs`, return.
+1. If this is a child frame, and `all_frames` is not `true`, return.
+1. Otherwise, inject the content script. This should be done based on the `run_at` setting.
+
+# APIs # {#apis}
+
+## Alarms API ## {#alarms-api}
+
+The <dfn attribute for=Browser>alarms</dfn> attribute allows you to access the Alarms API to schedule one-time or repeating alarms.
+
+### Alarms interface ### {#alarms-interface}
+
+<script type=idl>
+partial interface Browser {
+  attribute Alarms alarms;
+};
+</script>
+
+Issue(#1124): Some user-agents set {{Alarm/periodInMinutes}} to null instead of not including it in the dictionary.
+
+<script type=idl>
+dictionary Alarm {
+  required DOMString name;
+  required double scheduledTime;
+  double periodInMinutes;
+  required boolean persistAcrossSessions;
+};
+</script>
+
+Issue: Should we rename {{AlarmCreateInfo}} to `CreateInfo` per <a href="http://crbug.com/123073">crbug.com/123073</a>?
+
+Issue: In {{Alarms/create(name, alarmInfo)}}, the dictionary is marked as optional in the IDL as WebIDL does not allow requiring a dictionary with no required members. We should handle this in prose.
+
+<script type=idl>
+dictionary AlarmCreateInfo {
+  DOMString name;
+  double when;
+  double delayInMinutes;
+  double periodInMinutes;
+  boolean persistAcrossSessions;
+};
+
+callback AlarmListener = undefined (Alarm alarm);
+
+[Exposed=(Window,Worker)]
+interface OnAlarmEvent {
+  undefined addListener(AlarmListener listener);
+  undefined removeListener(AlarmListener listener);
+  boolean hasListener(AlarmListener listener);
+};
+
+[Exposed=(Window,Worker)]
+interface Alarms {
+  Promise<undefined> create(optional AlarmCreateInfo alarmInfo = {});
+  Promise<undefined> create(DOMString name, optional AlarmCreateInfo alarmInfo = {});
+
+  Promise<(Alarm or undefined)> get(optional DOMString name);
+  Promise<sequence<Alarm>> getAll();
+  Promise<boolean> clear(optional DOMString name);
+  Promise<undefined> clearAll();
+
+  attribute OnAlarmEvent onAlarm;
+};
+</script>
+
+<pre class="link-defaults">
+spec:html; type:dfn; for:realm; text:global object
+spec:infra; type:dfn; text:list
+spec:ecmascript; type:dfn; for:ECMAScript; text:realm
+spec:url; type:dfn; text:scheme
+</pre>
+
+<pre class="anchors">
+spec: webextensions-browser-global; urlPrefix: https://w3c.github.io/webextensions/specification/window.browser.html
+    type: interface; text: Browser; url: browser-interface
+</pre>
+
+<pre class="biblio">
+{
+  "webextensions-browser-global": {
+    "authors": [
+      "Patrick Kettner"
+    ],
+    "href": "https://w3c.github.io/webextensions/specification/window.browser.html",
+    "title": "window.browser",
+    "status": "CG-DRAFT",
+    "publisher": "WECG",
+    "deliveredBy": [
+      "https://www.w3.org/groups/cg/webextensions/"
+    ]
+  }
+}
+</pre>
+

@@ -1,6 +1,6 @@
 <pre class="metadata">
 Title: window.browser
-Shortname: wecg-browser
+Shortname: webextensions-browser-global
 Level: 1
 Group: wecg
 Status: w3c/CG-DRAFT
@@ -21,7 +21,7 @@ spec: html; urlPrefix: https://html.spec.whatwg.org/multipage/
 </pre>
 
 <section class="non-normative">
-  ## Introduction
+  ## Introduction ## {#introduction}
   <em>This section is non-normative.</em>
 
   Browser extensions are programs to extend the capabilities of web browsers.
@@ -42,36 +42,84 @@ spec: html; urlPrefix: https://html.spec.whatwg.org/multipage/
   and are left up to User Agent implementation.
 </section>
 
+<section>
+  <h2 id="browser-interface">{{Browser}}</h2>
+
+  <pre class="idl">
+    [Exposed=(Window,Worker)]
+    interface Browser {
+      // Intentionally left blank.
+    };
+  </pre>
+
+  Note: This interface is intentionally left blank to allow APIs to be exposed by other specifications.
+
+  Issue(1065): In all known implementations, {{Window/browser}} is currently a plain object and does not have the semantics expected from a WebIDL interface.
+</section>
 
   <section>
-    <h3 id="window-interface">
-      <a attribute lt="browser"><code>window.browser</code></a> API
-    </h3>
+    <h2 id="window-interface">
+      <a attribute for="Window" lt="browser"><code>window.browser</code></a> API
+    </h2>
 
-    {{browser}} is UA defined attribute exposed on {{window}}. When implemented,
+    {{Window/browser}} is UA defined attribute exposed on {{window}}. When implemented,
     it MUST be used only for WebExtension related functionality.
   </section>
 
+  <section>
+    For backwards compatibility with older versions of WebExtensions that used
+    <code>chrome</code> as a global identifier for WebExtension related methods,
+    a UA MAY define a global <code>chrome</code> object that includes all
+    properties of {{Window/browser}}.
+    {{Window/browser}} and <code>chrome</code> MAY be direct aliases of each other.
+    When {{Window/browser}} and <code>chrome</code> are distinct objects, each initial
+    property of {{Window/browser}} SHOULD be defined on the <code>chrome</code> object,
+    and each property descriptor on the <code>chrome</code> object SHOULD return
+    the same value as the corresponding property on the {{Window/browser}} object.
+
+    <div class="example" id="example-1">
+      Here's an example of the expected alias behavior
+      <pre><code class="lang-js">
+        // When `chrome` and `browser` are not direct aliases,
+        // modifying one top level values will not change the other:
+
+        globalThis.browser.FAKE = true
+        console.log(globalThis.chrome.FAKE);
+        // ^ undefined when chrome and browser are not direct aliases.
+        // ^ true when chrome and browser are direct aliases.
+
+        // Individual properties are aliased, so updating a known property
+        // directly changes the matching property on the other
+        globalThis.browser.runtime.FAKE = 123
+
+        console.log(globalThis.chrome.runtime.FAKE);
+        // 123
+      </code></pre>
+
+    </div>
+
+
+  </section>
 
 <pre class="idl">
   partial interface Window {
-   attribute object browser;
+   attribute Browser browser;
   };
 
 </pre>
 
   <section>
-    <h3 id="worker-interface">
+    <h2 id="worker-interface">
       Worker API
-    </h3>
+    </h2>
 
-    When {{browser}} is defined on {{window}}, it SHOULD also be exposed on {{ServiceWorkerGlobalScope}}
+    When {{Window/browser}} is defined on {{window}}, it SHOULD also be exposed on {{ServiceWorkerGlobalScope}}
     of origins associated with WebExtensions.
-    It MUST be used exclusively for WebExtension purposes, however the contents of each instance of {{browser}} is UA defined.
+    It MUST be used exclusively for WebExtension purposes, however the contents of each instance of {{Window/browser}} is UA defined.
   </section>
 
 <pre class="idl">
   partial interface ServiceWorkerGlobalScope {
-    attribute object browser;
+    attribute Browser browser;
   };
 </pre>
